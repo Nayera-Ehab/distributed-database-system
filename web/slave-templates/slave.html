@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DistributedDB — Slave Node</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--tr:all .22s cubic-bezier(.4,0,.2,1);--rad:10px;--rad2:14px;--fm:'JetBrains Mono',monospace;--fu:'Inter',sans-serif}
+
+[data-theme="dark"]{
+  --bg:#0d1117;--bg2:#161b27;--bg3:#1c2333;--bg4:#212d40;--bg5:#273348;
+  --panel:rgba(22,27,39,.96);--glass:rgba(255,255,255,.03);--glass2:rgba(255,255,255,.055);
+  --b:rgba(255,255,255,.08);--b2:rgba(255,255,255,.13);--b3:rgba(255,255,255,.2);
+  --t:#cdd5e0;--t2:#8592a6;--t3:#4a5568;--t4:#2d3a4f;
+  --c:#b39ddb;--c2:#9575cd;--cg:rgba(179,157,219,.13);--cg2:rgba(179,157,219,.07);
+  --g:#66bb6a;--r:#ef5350;--a:#ffb74d;--m:#4fc3f7;
+  --shadow:0 8px 32px rgba(0,0,0,.55);--glow:0 0 22px rgba(179,157,219,.2)
+}
+
+[data-theme="light"]{
+  --bg:#f5f7fb;--bg2:#ffffff;--bg3:#f0f3f9;--bg4:#e8edf7;--bg5:#dde4f0;
+  --panel:rgba(255,255,255,.97);--glass:rgba(0,0,0,.025);--glass2:rgba(0,0,0,.05);
+  --b:rgba(0,0,0,.09);--b2:rgba(0,0,0,.14);--b3:rgba(0,0,0,.22);
+  --t:#1e2a3a;--t2:#3d4f66;--t3:#6b7d96;--t4:#9aabbd;
+  --c:#7b59c0;--c2:#6a4caa;--cg:rgba(123,89,192,.1);--cg2:rgba(123,89,192,.06);
+  --g:#388e3c;--r:#c62828;--a:#e65100;--m:#0288d1;
+  --shadow:0 4px 18px rgba(0,0,0,.1);--glow:0 0 18px rgba(123,89,192,.18)
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--t);font-family:var(--fm);overflow:hidden;transition:background .3s,color .3s}
+
+[data-theme="dark"] body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(rgba(179,157,219,.01) 1px,transparent 1px),linear-gradient(90deg,rgba(179,157,219,.01) 1px,transparent 1px);
+  background-size:52px 52px}
+[data-theme="dark"] .orb{position:fixed;border-radius:50%;pointer-events:none;z-index:0;filter:blur(100px)}
+[data-theme="dark"] .orb1{width:600px;height:600px;top:-200px;right:-150px;background:radial-gradient(circle,rgba(179,157,219,.04),transparent 70%);animation:o1 26s ease-in-out infinite alternate}
+[data-theme="dark"] .orb2{width:500px;height:500px;bottom:-180px;left:-120px;background:radial-gradient(circle,rgba(79,195,247,.03),transparent 70%);animation:o2 20s ease-in-out infinite alternate}
+@keyframes o1{to{transform:translate(-60px,40px)}}@keyframes o2{to{transform:translate(50px,-30px)}}
+
+/* ── LAYOUT ── */
+#app{position:relative;z-index:1;display:grid;grid-template-rows:52px 1fr;grid-template-columns:256px 1fr;height:100vh}
+
+/* ── HEADER ── */
+header{grid-column:1/-1;background:var(--panel);backdrop-filter:blur(20px);border-bottom:1px solid var(--b);
+  display:flex;align-items:center;gap:12px;padding:0 16px;position:relative;z-index:100;box-shadow:var(--shadow)}
+.logo{display:flex;align-items:center;gap:9px;font-family:var(--fu);font-size:15px;font-weight:800;letter-spacing:-.5px;color:var(--c)}
+.logo svg{width:24px;height:24px;filter:drop-shadow(0 0 5px var(--c))}
+.logo-v{font-size:8px;color:var(--t3);letter-spacing:2px;text-transform:uppercase;font-family:var(--fm);align-self:flex-end;margin-bottom:2px}
+.slave-badge{background:var(--cg);color:var(--c);border:1px solid rgba(179,157,219,.28);border-radius:4px;
+  font-size:8px;font-weight:800;letter-spacing:2px;padding:3px 10px;text-transform:uppercase;font-family:var(--fu)}
+.ro-badge{background:rgba(239,83,80,.08);color:var(--r);border:1px solid rgba(239,83,80,.25);border-radius:4px;
+  font-size:8px;font-weight:800;letter-spacing:2px;padding:3px 10px;text-transform:uppercase;font-family:var(--fu)}
+.promoted-badge{background:rgba(255,183,77,.1);color:var(--a);border:1px solid rgba(255,183,77,.3);border-radius:4px;
+  font-size:8px;font-weight:800;letter-spacing:2px;padding:3px 10px;text-transform:uppercase;font-family:var(--fu);display:none}
+.hsp{flex:1}
+.header-info{display:flex;align-items:center;gap:14px;border-left:1px solid var(--b);padding-left:14px}
+.hi-stat{display:flex;flex-direction:column;align-items:center;gap:1px}
+.hi-v{font-size:14px;font-weight:700;color:var(--c);line-height:1;font-family:var(--fu)}
+.hi-l{font-size:7px;color:var(--t3);letter-spacing:1.5px;text-transform:uppercase}
+.theme-btn{display:flex;align-items:center;gap:6px;background:var(--bg3);border:1px solid var(--b);
+  border-radius:20px;padding:4px 10px;cursor:pointer;transition:var(--tr);font-size:10px;color:var(--t2);font-family:var(--fu);font-weight:600}
+.theme-btn:hover{border-color:var(--c);color:var(--c)}
+.sync-pill{display:flex;align-items:center;gap:6px;background:var(--bg3);border:1px solid var(--b);
+  border-radius:20px;padding:4px 10px 4px 7px;font-size:10px;font-family:var(--fm);transition:var(--tr)}
+.sdot{width:7px;height:7px;border-radius:50%;background:var(--g);flex-shrink:0;position:relative}
+.sdot::after{content:'';position:absolute;inset:-3px;border-radius:50%;background:var(--g);opacity:.3;animation:pu 2s ease-in-out infinite}
+@keyframes pu{0%,100%{transform:scale(1);opacity:.3}50%{transform:scale(2.2);opacity:0}}
+.sdot.dead{background:var(--r)}.sdot.dead::after{animation:none;opacity:0}
+
+/* ── SIDEBAR ── */
+#sidebar{background:var(--panel);backdrop-filter:blur(14px);border-right:1px solid var(--b);overflow-y:auto;display:flex;flex-direction:column}
+.sh{padding:9px 14px 6px;display:flex;align-items:center;gap:7px;font-size:7px;letter-spacing:2.5px;color:var(--t3);text-transform:uppercase;font-weight:700;border-bottom:1px solid var(--b);font-family:var(--fu);flex-shrink:0}
+.sh-ic{color:var(--c)}
+
+/* Node info card */
+.node-card{margin:10px;background:var(--glass);border:1px solid var(--b);border-radius:var(--rad2);overflow:hidden}
+.node-card-head{background:var(--cg2);padding:8px 12px;border-bottom:1px solid var(--b);display:flex;align-items:center;gap:8px}
+.node-role-icon{font-size:16px}
+.node-role-label{font-size:9px;font-weight:800;letter-spacing:1.5px;color:var(--c);text-transform:uppercase;font-family:var(--fu);flex:1}
+.stat-row{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-bottom:1px solid var(--b);font-size:11px}
+.stat-row:last-child{border-bottom:none}
+.stat-k{color:var(--t3);font-size:10px}
+.stat-v{color:var(--t);font-weight:600;font-size:11px;text-align:right;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat-v.accent{color:var(--c)}
+.stat-v.good{color:var(--g)}
+.stat-v.warn{color:var(--a)}
+
+/* Shard chips */
+.shard-area{padding:10px 10px 6px}
+.shard-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.shard-chip{background:var(--cg);color:var(--c);border:1px solid rgba(179,157,219,.25);border-radius:20px;padding:3px 10px;font-size:9px;font-weight:600;font-family:var(--fu)}
+.shard-chip.empty{color:var(--t3);background:var(--glass);border-color:var(--b)}
+
+/* DB tree */
+.db-tree{flex:1;overflow-y:auto}
+.db-row{display:flex;align-items:center;gap:7px;padding:7px 13px;cursor:pointer;transition:background .15s;font-size:11px;border-bottom:1px solid transparent}
+.db-row:hover{background:var(--glass2)}
+.dbi{width:18px;height:18px;border-radius:4px;flex-shrink:0;font-size:9px;background:rgba(255,183,77,.08);border:1px solid rgba(255,183,77,.16);display:flex;align-items:center;justify-content:center;color:var(--a)}
+.db-n{flex:1;font-weight:600;color:var(--t)}
+.dbc{font-size:8px;color:var(--t3);transition:transform .2s}
+.db-row.open .dbc{transform:rotate(90deg)}
+.tbls{display:none;background:rgba(0,0,0,.08);border-bottom:1px solid var(--b)}
+.tr2{display:flex;align-items:center;gap:6px;padding:6px 12px 6px 26px;cursor:pointer;font-size:10px;color:var(--t3);transition:var(--tr)}
+.tr2:hover{background:var(--glass2);color:var(--t)}
+.tr2.active{color:var(--c);background:var(--cg2)}
+.tric{width:15px;height:15px;border-radius:3px;flex-shrink:0;font-size:8px;background:rgba(102,187,106,.08);border:1px solid rgba(102,187,106,.16);display:flex;align-items:center;justify-content:center;color:var(--g)}
+.tr2-cnt{font-size:9px;color:var(--t4);margin-left:auto}
+.refresh-btn{margin:8px 10px;width:calc(100% - 20px);background:var(--cg);color:var(--c);border:1px solid rgba(179,157,219,.25);border-radius:8px;padding:7px;font-family:var(--fu);font-size:10px;font-weight:700;cursor:pointer;transition:var(--tr)}
+.refresh-btn:hover{background:var(--cg2);box-shadow:var(--glow)}
+
+/* ── MAIN ── */
+#main{display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+
+/* Warning bar */
+.warn-bar{background:rgba(239,83,80,.07);border-bottom:1px solid rgba(239,83,80,.18);padding:6px 16px;
+  font-size:10px;color:var(--r);display:flex;align-items:center;gap:8px;flex-shrink:0;font-family:var(--fu)}
+.warn-bar.promoted{background:rgba(255,183,77,.07);border-color:rgba(255,183,77,.2);color:var(--a);display:none}
+
+/* Tabs */
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--b);background:var(--panel);flex-shrink:0}
+.tab{padding:9px 17px;font-size:10px;font-weight:600;font-family:var(--fu);color:var(--t3);cursor:pointer;border-bottom:2px solid transparent;transition:var(--tr)}
+.tab:hover{color:var(--t)}
+.tab.active{color:var(--c);border-bottom-color:var(--c)}
+.tab-panel{display:none;flex-direction:column;overflow:hidden;flex:1}
+.tab-panel.active{display:flex}
+
+/* ── QUERY TAB ── */
+.qpanel{background:var(--panel);border-bottom:1px solid var(--b);padding:10px 14px;flex-shrink:0}
+.ed-outer{border-radius:var(--rad);overflow:hidden;border:1px solid var(--b2);transition:border-color .3s,box-shadow .3s;margin-bottom:9px}
+.ed-outer:focus-within{border-color:var(--c);box-shadow:0 0 0 3px var(--cg2)}
+.ed-head{background:var(--bg4);padding:5px 11px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--b)}
+.ed-dots{display:flex;gap:4px}
+.dd{width:8px;height:8px;border-radius:50%}
+.d1{background:#f43f5e}.d2{background:#f59e0b}.d3{background:#10b981}
+.ed-title{font-size:8px;color:var(--t3);letter-spacing:1.5px;flex:1;text-align:center;text-transform:uppercase;font-family:var(--fu);font-weight:600}
+.ed-hint{font-size:8px;color:var(--t4)}
+.ed-body{display:flex;background:var(--bg3);min-height:70px}
+.ln-col{background:var(--bg4);padding:8px 7px;min-width:30px;text-align:right;user-select:none;border-right:1px solid var(--b);flex-shrink:0}
+.ln-col span{display:block;font-size:11px;line-height:1.7;color:var(--t4)}
+#queryInput{flex:1;background:transparent;border:none;padding:8px 11px;font-family:var(--fm);font-size:12.5px;color:var(--t);outline:none;resize:none;line-height:1.7;caret-color:var(--c);min-height:70px}
+#queryInput::placeholder{color:var(--t4)}
+.run-row{display:flex;gap:8px;align-items:center}
+#runBtn{background:linear-gradient(135deg,var(--c),var(--c2));color:#fff;border:none;border-radius:var(--rad);padding:9px 18px;font-family:var(--fu);font-size:12px;font-weight:800;cursor:pointer;transition:var(--tr);box-shadow:0 4px 14px var(--cg);flex-shrink:0}
+#runBtn:hover{transform:translateY(-2px);box-shadow:0 8px 22px var(--cg)}
+#runBtn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.chips{display:flex;gap:4px;flex-wrap:wrap;flex:1}
+.chip{font-size:9px;padding:3px 9px;border-radius:20px;background:var(--glass);border:1px solid var(--b);color:var(--t3);cursor:pointer;transition:var(--tr);font-family:var(--fm);white-space:nowrap}
+.chip:hover{border-color:var(--c);color:var(--c);background:var(--cg2)}
+.chip.dyn{color:var(--a);border-color:rgba(255,183,77,.25)}
+.chip.dyn:hover{border-color:var(--a);background:rgba(255,183,77,.06)}
+
+/* Results */
+#rPane{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.empty-st{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--t3)}
+.empty-st svg{opacity:.2;width:48px;height:48px;animation:ef 4s ease-in-out infinite}
+@keyframes ef{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.empty-t{font-family:var(--fu);font-size:13px;font-weight:600;color:var(--t2)}
+.rb{background:var(--bg2);border:1px solid var(--b);border-radius:var(--rad2);overflow:hidden;animation:su .22s ease;flex-shrink:0}
+@keyframes su{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.rb.ok{border-color:rgba(102,187,106,.22)}.rb.err{border-color:rgba(239,83,80,.22)}.rb.fwd{border-color:rgba(255,183,77,.22)}
+.rb-head{display:flex;align-items:center;gap:8px;padding:8px 13px;border-bottom:1px solid var(--b);background:var(--bg3)}
+.rtag{font-size:7px;font-weight:800;padding:3px 8px;border-radius:3px;letter-spacing:1.5px;text-transform:uppercase;flex-shrink:0;font-family:var(--fu)}
+.rtag.ok{background:rgba(102,187,106,.12);color:var(--g);border:1px solid rgba(102,187,106,.25)}
+.rtag.err{background:rgba(239,83,80,.12);color:var(--r);border:1px solid rgba(239,83,80,.25)}
+.rtag.fwd{background:rgba(255,183,77,.12);color:var(--a);border:1px solid rgba(255,183,77,.25)}
+.rmsg{flex:1;font-size:11px;color:var(--t2)}
+.rmeta{font-size:9px;color:var(--t3);display:flex;gap:8px}
+.rcls{color:var(--t3);cursor:pointer;font-size:11px;background:none;border:none;padding:2px 4px;transition:color .15s}
+.rcls:hover{color:var(--r)}
+.dt-scroll{overflow-x:auto;overflow-y:auto;max-height:320px}
+.dt{width:100%;border-collapse:collapse;font-size:12px;min-width:500px}
+.dt thead th{position:sticky;top:0;z-index:2;padding:8px 12px;text-align:left;background:var(--bg4);color:var(--t2);font-size:8px;letter-spacing:1.5px;text-transform:uppercase;border-bottom:2px solid var(--b3);white-space:nowrap;font-weight:700;font-family:var(--fu)}
+.dt tbody td{padding:8px 12px;border-bottom:1px solid var(--b);color:var(--t);white-space:nowrap;font-size:12px;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.dt tbody tr:last-child td{border-bottom:none}
+.dt tbody tr:hover td{background:var(--glass2)}
+.dt tbody td.idc{color:var(--t3);font-size:9px}
+.dt tbody td.num{color:var(--c);font-weight:500}
+.rb-foot{padding:7px 12px;border-top:1px solid var(--b);background:var(--bg3);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rb-foot-info{font-size:10px;color:var(--t2);flex:1}
+.rb-foot-info strong{color:var(--c);font-weight:700}
+.agg-result{padding:16px 18px;display:flex;align-items:center;gap:14px;font-family:var(--fu)}
+.agg-fn{font-size:11px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:1.5px}
+.agg-val{font-size:26px;font-weight:800;color:var(--c)}
+.lgrid{display:flex;flex-wrap:wrap;gap:7px;padding:12px}
+.lchip{display:flex;align-items:center;gap:6px;background:var(--bg3);border:1px solid var(--b2);border-radius:7px;padding:7px 12px;font-size:11px;cursor:pointer;transition:var(--tr)}
+.lchip:hover{border-color:var(--c);background:var(--cg2)}
+
+/* ── LOGS TAB ── */
+.logs-panel{flex:1;overflow-y:auto;padding:0;display:flex;flex-direction:column}
+.logs-toolbar{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--b);background:var(--panel);flex-shrink:0}
+.logs-title-txt{font-size:8px;letter-spacing:2px;color:var(--t3);text-transform:uppercase;font-weight:700;font-family:var(--fu);flex:1}
+.logs-clear-btn{font-size:9px;color:var(--t3);cursor:pointer;background:var(--glass);border:1px solid var(--b);border-radius:5px;padding:3px 9px;font-family:var(--fu);transition:var(--tr)}
+.logs-clear-btn:hover{color:var(--r);border-color:var(--r)}
+#logsBody{flex:1;overflow-y:auto;padding:4px 0}
+.log-line{display:flex;align-items:baseline;gap:7px;padding:3px 14px;font-size:10px;line-height:1.6;border-bottom:1px solid var(--b)}
+.log-time{color:var(--t4);flex-shrink:0;font-size:9px}
+.log-tag{font-size:8px;font-weight:700;letter-spacing:1px;padding:0 5px;border-radius:2px;flex-shrink:0;font-family:var(--fu)}
+.lt-info{color:var(--c);background:var(--cg)}.lt-ok{color:var(--g);background:rgba(102,187,106,.08)}.lt-err{color:var(--r);background:rgba(239,83,80,.08)}.lt-warn{color:var(--a);background:rgba(255,183,77,.08)}.lt-repl{color:var(--m);background:rgba(79,195,247,.08)}.lt-elect{color:#ff8a65;background:rgba(255,138,101,.08)}.lt-fwd{color:var(--a);background:rgba(255,183,77,.08)}
+.log-msg{color:var(--t2);flex:1}
+
+/* ── SYNC STATUS TAB ── */
+.sync-panel{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+.sync-card{background:var(--bg2);border:1px solid var(--b);border-radius:var(--rad2);overflow:hidden}
+.sync-card-head{background:var(--bg3);padding:9px 14px;border-bottom:1px solid var(--b);display:flex;align-items:center;gap:8px}
+.sync-card-title{font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;font-family:var(--fu);color:var(--t2)}
+.sync-row{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-bottom:1px solid var(--b);font-size:11px}
+.sync-row:last-child{border-bottom:none}
+.sync-key{color:var(--t3);font-size:10px}
+.sync-val{color:var(--t);font-weight:600}
+.sync-val.good{color:var(--g)}
+.sync-val.warn{color:var(--a)}
+.sync-val.bad{color:var(--r)}
+.pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--g);position:relative;display:inline-block;margin-right:6px}
+.pulse-dot::after{content:'';position:absolute;inset:-3px;border-radius:50%;background:var(--g);opacity:.3;animation:pu 2s infinite}
+.fwd-list{padding:10px 14px;display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto}
+.fwd-item{background:var(--bg3);border:1px solid var(--b);border-radius:7px;padding:7px 10px;font-size:10px;display:flex;align-items:center;gap:8px}
+.fwd-item-q{flex:1;color:var(--t2);font-family:var(--fm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fwd-item-t{font-size:9px;color:var(--t3)}
+.fwd-arrow{color:var(--a);font-size:12px}
+
+/* ── MISC ── */
+#toast{position:fixed;bottom:16px;right:16px;z-index:999;background:var(--bg2);border:1px solid var(--b2);border-radius:9px;padding:9px 14px;font-size:11px;box-shadow:var(--shadow);display:none;backdrop-filter:blur(14px);animation:tin .2s ease}
+@keyframes tin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+#toast.ok{border-color:rgba(102,187,106,.4);color:var(--g)}
+#toast.err{border-color:rgba(239,83,80,.4);color:var(--r)}
+#toast.info{border-color:rgba(179,157,219,.4);color:var(--c)}
+::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--bg5);border-radius:2px}
+.spin{display:inline-block;width:10px;height:10px;border:1.5px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:sp .6s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pg-btns{display:flex;gap:3px;flex-wrap:wrap;margin-top:4px}
+.pg-btn{font-size:10px;padding:3px 8px;border-radius:5px;border:1px solid var(--b2);background:transparent;color:var(--t3);cursor:pointer;font-family:var(--fm);transition:var(--tr)}
+.pg-btn:hover{border-color:var(--c);color:var(--c);background:var(--cg2)}
+.pg-btn.active{background:var(--c);color:#fff;border-color:var(--c);font-weight:700}
+.pg-btn:disabled{opacity:.3;cursor:not-allowed}
+</style>
+</head>
+<body>
+<div class="orb orb1"></div><div class="orb orb2"></div>
+<div id="app">
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 26 26" fill="none">
+      <circle cx="13" cy="3.5" r="3" stroke="currentColor" stroke-width="1.4"/>
+      <circle cx="3.5" cy="21" r="3" stroke="currentColor" stroke-width="1.4"/>
+      <circle cx="22.5" cy="21" r="3" stroke="currentColor" stroke-width="1.4"/>
+      <line x1="13" y1="6.5" x2="4.5" y2="18" stroke="currentColor" stroke-width="1" stroke-dasharray="2 2" opacity=".5"/>
+      <line x1="13" y1="6.5" x2="21.5" y2="18" stroke="currentColor" stroke-width="1" stroke-dasharray="2 2" opacity=".5"/>
+      <line x1="6.5" y1="21" x2="19.5" y2="21" stroke="currentColor" stroke-width="1" stroke-dasharray="2 2" opacity=".5"/>
+    </svg>
+    DistributedDB<span class="logo-v">v2</span>
+  </div>
+  <span class="slave-badge" id="roleBadge">SLAVE NODE</span>
+  <span class="ro-badge" id="roBadge">🔒 READ-ONLY</span>
+  <span class="promoted-badge" id="promotedBadge">⚡ PROMOTED MASTER</span>
+  <div class="hsp"></div>
+  <div class="header-info">
+    <div class="hi-stat"><div class="hi-v" id="hTables">—</div><div class="hi-l">Tables</div></div>
+    <div class="hi-stat"><div class="hi-v" id="hRows">—</div><div class="hi-l">Rows</div></div>
+    <div class="hi-stat"><div class="hi-v" id="hFwd">0</div><div class="hi-l">Forwarded</div></div>
+  </div>
+  <div class="theme-btn" onclick="toggleTheme()"><span id="themeIcon">☀️</span><span id="themeLabel">Light</span></div>
+  <div class="sync-pill">
+    <div class="sdot" id="syncDot"></div>
+    <span id="syncLabel" style="font-size:10px">Synced</span>
+  </div>
+</header>
+
+<!-- SIDEBAR -->
+<aside id="sidebar">
+  <!-- Node Info -->
+  <div class="sh"><span class="sh-ic">◉</span>&nbsp;Node Status</div>
+  <div class="node-card">
+    <div class="node-card-head">
+      <span class="node-role-icon" id="roleIcon">🔵</span>
+      <span class="node-role-label" id="roleLabelCard">Slave Node</span>
+    </div>
+    <div class="stat-row"><span class="stat-k">Node ID</span><span class="stat-v accent" id="siNodeId">—</span></div>
+    <div class="stat-row"><span class="stat-k">Address</span><span class="stat-v" id="siAddr">—</span></div>
+    <div class="stat-row"><span class="stat-k">Master</span><span class="stat-v" id="siMaster">—</span></div>
+    <div class="stat-row"><span class="stat-k">Uptime</span><span class="stat-v good" id="siUptime">—</span></div>
+    <div class="stat-row"><span class="stat-k">Sync</span>
+      <span class="stat-v good" id="siSync"><span class="pulse-dot"></span>Live</span>
+    </div>
+  </div>
+
+  <!-- Shards -->
+  <div class="sh" style="border-top:1px solid var(--b)"><span class="sh-ic">⬡</span>&nbsp;Local Shards</div>
+  <div class="shard-area">
+    <div style="font-size:10px;color:var(--t2)" id="shardSummary">Loading…</div>
+    <div class="shard-chips" id="shardChips"></div>
+  </div>
+
+  <!-- DB Tree -->
+  <div class="sh" style="border-top:1px solid var(--b)"><span class="sh-ic">◈</span>&nbsp;Databases</div>
+  <div class="db-tree" id="dbTree"><div style="font-size:10px;color:var(--t3);padding:12px">Loading…</div></div>
+
+  <button class="refresh-btn" onclick="refreshAll()">🔄 Refresh All</button>
+</aside>
+
+<!-- MAIN -->
+<main id="main">
+
+  <!-- Read-only warning bar (always visible for slave) -->
+  <div class="warn-bar" id="warnBar">
+    🔒 <strong>Read-only replica</strong> — SELECT queries execute locally · Writes (INSERT/UPDATE/DELETE) are <strong>forwarded to master automatically</strong>
+  </div>
+  <div class="warn-bar promoted" id="promotedBar">
+    ⚡ <strong>This node is now MASTER</strong> — Write operations are accepted · All slaves report here
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('query',this)">SQL Query</div>
+    <div class="tab" onclick="switchTab('sync',this)">🔄 Sync Status</div>
+    <div class="tab" onclick="switchTab('logs',this)">📋 Logs</div>
+  </div>
+
+  <!-- QUERY TAB -->
+  <div class="tab-panel active" id="tab-query">
+    <div class="qpanel">
+      <div class="ed-outer">
+        <div class="ed-head">
+          <div class="ed-dots"><div class="dd d1"></div><div class="dd d2"></div><div class="dd d3"></div></div>
+          <span class="ed-title" id="edTitle">SQL Query — SELECT only (writes forwarded)</span>
+          <span class="ed-hint">Ctrl+Enter</span>
+        </div>
+        <div class="ed-body">
+          <div class="ln-col" id="lineNums"><span>1</span></div>
+          <textarea id="queryInput" spellcheck="false"
+            placeholder="-- SELECT queries run locally on this slave&#10;-- Writes are automatically forwarded to master&#10;-- Examples:&#10;SELECT * FROM bank.client WHERE city = 'Cairo'&#10;SELECT COUNT(*) FROM bank.client&#10;SHOW DATABASES&#10;SHOW TABLES FROM bank"
+            oninput="updateLN()" onkeydown="handleKey(event)" onscroll="syncScroll()"></textarea>
+        </div>
+      </div>
+      <div class="run-row">
+        <button id="runBtn" onclick="runQuery()">▶ Execute</button>
+        <div class="chips" id="dynChips">
+          <span class="chip" onclick="setQ('SHOW DATABASES')">SHOW DBS</span>
+          <span class="chip" onclick="setQ('SHOW TABLES FROM bank')">SHOW TABLES</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="rPane">
+      <div class="empty-st" id="emptySt">
+        <svg viewBox="0 0 52 52" fill="none">
+          <rect x="5" y="7" width="42" height="11" rx="3" stroke="currentColor" stroke-width="1.5"/>
+          <rect x="5" y="23" width="42" height="11" rx="3" stroke="currentColor" stroke-width="1.5"/>
+          <rect x="5" y="39" width="42" height="11" rx="3" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+        <div class="empty-t">Run a SELECT query</div>
+        <span style="font-size:10px;color:var(--c);cursor:pointer" onclick="setQ('SHOW DATABASES')">SHOW DATABASES</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SYNC STATUS TAB -->
+  <div class="tab-panel" id="tab-sync">
+    <div class="sync-panel">
+
+      <div class="sync-card">
+        <div class="sync-card-head">
+          <span class="sync-card-title">🔄 Replication Status</span>
+          <span class="pulse-dot"></span>
+        </div>
+        <div class="sync-row"><span class="sync-key">Role</span><span class="sync-val good" id="syncRole">Slave (Replica)</span></div>
+        <div class="sync-row"><span class="sync-key">Master Address</span><span class="sync-val" id="syncMaster">—</span></div>
+        <div class="sync-row"><span class="sync-key">Sync Mode</span><span class="sync-val good">Async Replication</span></div>
+        <div class="sync-row"><span class="sync-key">Last Sync</span><span class="sync-val good" id="syncLast">Just now</span></div>
+        <div class="sync-row"><span class="sync-key">Total Tables</span><span class="sync-val" id="syncTables">—</span></div>
+        <div class="sync-row"><span class="sync-key">Total Rows</span><span class="sync-val" id="syncRows">—</span></div>
+      </div>
+
+      <div class="sync-card">
+        <div class="sync-card-head">
+          <span class="sync-card-title">📊 Local Schema</span>
+        </div>
+        <div id="schemaDetail" style="padding:10px 14px;font-size:11px;color:var(--t2)">Loading…</div>
+      </div>
+
+      <div class="sync-card">
+        <div class="sync-card-head">
+          <span class="sync-card-title">⚡ Forwarded Writes</span>
+          <span style="font-size:9px;color:var(--t3);margin-left:auto">Recent write ops sent to master</span>
+        </div>
+        <div class="fwd-list" id="fwdList">
+          <div style="font-size:10px;color:var(--t3);text-align:center;padding:8px">No forwarded writes yet</div>
+        </div>
+      </div>
+
+      <div class="sync-card">
+        <div class="sync-card-head">
+          <span class="sync-card-title">🛡️ Fault Tolerance</span>
+        </div>
+        <div class="sync-row"><span class="sync-key">Election Mode</span><span class="sync-val good">Random Wait (anti split-brain)</span></div>
+        <div class="sync-row"><span class="sync-key">Master Checks</span><span class="sync-val good">Every 5s · 3 fails = promote</span></div>
+        <div class="sync-row"><span class="sync-key">Demote on Rejoin</span><span class="sync-val good">✓ Old master → slave on return</span></div>
+        <div class="sync-row"><span class="sync-key">Split-brain Guard</span><span class="sync-val good">✓ Atomic election flag</span></div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- LOGS TAB -->
+  <div class="tab-panel" id="tab-logs">
+    <div class="logs-panel">
+      <div class="logs-toolbar">
+        <span class="logs-title-txt">⬤ Node Logs</span>
+        <button class="logs-clear-btn" onclick="clearLogs()">Clear</button>
+      </div>
+      <div id="logsBody"></div>
+    </div>
+  </div>
+
+</main>
+</div>
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════
+const NODE = window.location.origin;
+let isDark = true;
+let SCHEMA = {};
+let fwdCount = 0;
+let fwdHistory = [];
+let logCount = 0;
+let startTime = Date.now();
+let curPage = 1, curPageSize = 50, curQuery = '';
+
+// ═══════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════
+window.addEventListener('load', () => {
+  refreshAll();
+  setInterval(refreshAll, 10000);
+  setInterval(updateUptime, 1000);
+  addLog('INFO', 'Slave node console ready — ' + NODE, 'info');
+  // Poll role every 5s: if promoted to master, redirect to master-style UI
+  setInterval(checkRole, 5000);
+});
+
+// If this node gets promoted, reload page to show master UI banner
+async function checkRole(){
+  try{
+    const r = await fetch(NODE+'/info');
+    const d = await r.json();
+    const wasPromoted = d.is_master && !window._wasMaster;
+    window._wasMaster = d.is_master;
+    if(wasPromoted){
+      addLog('ELECT','⚡ PROMOTED TO MASTER — updating UI','elect');
+      // Re-render promoted state immediately (already handled by loadInfo)
+    }
+  }catch(e){}
+}
+
+// ═══════════════════════════════════════════
+// THEME
+// ═══════════════════════════════════════════
+function toggleTheme() {
+  isDark = !isDark;
+  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  document.getElementById('themeIcon').textContent = isDark ? '☀️' : '🌙';
+  document.getElementById('themeLabel').textContent = isDark ? 'Light' : 'Dark';
+}
+
+// ═══════════════════════════════════════════
+// REFRESH
+// ═══════════════════════════════════════════
+async function refreshAll() {
+  await Promise.all([loadInfo(), loadSchema()]);
+}
+
+async function loadInfo() {
+  try {
+    const r = await fetch(NODE + '/info');
+    const d = await r.json();
+    // Node info
+    document.getElementById('siNodeId').textContent = d.id || '—';
+    document.getElementById('siAddr').textContent   = d.address || NODE;
+    document.getElementById('siMaster').textContent = d.master_addr || 'N/A';
+    document.getElementById('syncMaster').textContent = d.master_addr || 'N/A';
+
+    // Promoted?
+    const isPromoted = d.is_master === true;
+    document.getElementById('promotedBadge').style.display = isPromoted ? 'block' : 'none';
+    document.getElementById('promotedBar').style.display   = isPromoted ? 'flex'  : 'none';
+    document.getElementById('warnBar').style.display       = isPromoted ? 'none'  : 'flex';
+    document.getElementById('roleBadge').textContent       = isPromoted ? 'MASTER (PROMOTED)' : 'SLAVE NODE';
+    document.getElementById('roBadge').style.display       = isPromoted ? 'none'  : 'block';
+    document.getElementById('roleLabelCard').textContent   = isPromoted ? 'Promoted Master' : 'Slave Node';
+    document.getElementById('roleIcon').textContent        = isPromoted ? '👑' : '🔵';
+    document.getElementById('syncRole').textContent        = isPromoted ? 'Master (Promoted)' : 'Slave (Replica)';
+    document.getElementById('edTitle').textContent         = isPromoted ? 'SQL Query — Full read+write access' : 'SQL Query — SELECT only (writes forwarded)';
+
+    document.getElementById('syncDot').className  = 'sdot';
+    document.getElementById('syncLabel').textContent = 'Synced';
+
+    // Databases count
+    const dbs = d.databases || [];
+    document.getElementById('hTables').textContent = dbs.length;
+    buildDbTree(dbs);
+
+    addLog('INFO', `Node: ${d.id} | Master: ${d.master_addr || 'none'} | Role: ${isPromoted ? 'MASTER' : 'slave'}`, 'info');
+  } catch (e) {
+    document.getElementById('syncDot').className = 'sdot dead';
+    document.getElementById('syncLabel').textContent = 'Error';
+    addLog('ERR', 'Cannot reach node API: ' + e.message, 'err');
+  }
+}
+
+async function loadSchema() {
+  try {
+    const r = await fetch(NODE + '/schema');
+    const d = await r.json();
+    SCHEMA = d.schema || {};
+
+    let tables = 0, rows = 0;
+    const chips = [];
+    const detail = [];
+
+    for (const db in SCHEMA) {
+      for (const tbl in SCHEMA[db]) {
+        tables++;
+        const cnt = SCHEMA[db][tbl]?.row_count || 0;
+        rows += cnt;
+        chips.push(`${db}.${tbl} (${cnt.toLocaleString()})`);
+        const cols = (SCHEMA[db][tbl]?.columns || []).map(c => `${c.name}:${c.type}`).join(', ');
+        detail.push(`<div style="padding:5px 0;border-bottom:1px solid var(--b)"><strong style="color:var(--c)">${db}.${tbl}</strong> <span style="color:var(--t3);font-size:10px">[${cnt.toLocaleString()} rows]</span><br><span style="font-size:9px;color:var(--t3)">${cols}</span></div>`);
+      }
+    }
+
+    document.getElementById('hRows').textContent    = rows > 999 ? (rows/1000).toFixed(1)+'k' : rows;
+    document.getElementById('syncTables').textContent = tables;
+    document.getElementById('syncRows').textContent   = rows.toLocaleString();
+    document.getElementById('syncLast').textContent   = new Date().toLocaleTimeString();
+
+    const shardEl = document.getElementById('shardChips');
+    const shardSummary = document.getElementById('shardSummary');
+    if (chips.length) {
+      shardSummary.textContent = `Holding ${tables} table(s), ${rows.toLocaleString()} rows`;
+      shardEl.innerHTML = chips.map(c => `<span class="shard-chip">${c}</span>`).join('');
+    } else {
+      shardSummary.textContent = 'No data replicated yet';
+      shardEl.innerHTML = '<span class="shard-chip empty">No shards assigned</span>';
+    }
+
+    const schemaEl = document.getElementById('schemaDetail');
+    schemaEl.innerHTML = detail.length ? detail.join('') : '<span style="color:var(--t3)">No tables yet</span>';
+
+    updateDynChips();
+  } catch (e) {}
+}
+
+function updateDynChips() {
+  const dbs = Object.keys(SCHEMA);
+  let h = '<span class="chip" onclick="setQ(\'SHOW DATABASES\')">SHOW DBS</span>';
+  dbs.forEach(db => {
+    Object.keys(SCHEMA[db] || {}).forEach(t => {
+      const cnt = SCHEMA[db][t]?.row_count || 0;
+      h += `<span class="chip dyn" onclick="setQ('SELECT * FROM ${db}.${t}')" title="${cnt} rows">📋 ${db}.${t}</span>`;
+    });
+  });
+  document.getElementById('dynChips').innerHTML = h;
+}
+
+function buildDbTree(dbs) {
+  const el = document.getElementById('dbTree');
+  if (!dbs.length) { el.innerHTML = '<div style="font-size:10px;color:var(--t3);padding:12px">No databases</div>'; return; }
+  let h = '';
+  dbs.forEach(db => {
+    const tables = Object.keys(SCHEMA[db] || {});
+    let th = '';
+    tables.forEach(t => {
+      const cnt = SCHEMA[db][t]?.row_count || 0;
+      th += `<div class="tr2" onclick="selectTable('${db}','${t}')"><div class="tric">▤</div>${t}<span class="tr2-cnt">${cnt > 0 ? cnt.toLocaleString() : ''}</span></div>`;
+    });
+    h += `<div><div class="db-row" onclick="toggleDB(this)"><div class="dbi">◈</div><span class="db-n">${db}</span><span class="dbc">▶</span></div>
+      <div class="tbls">${th || '<div style="padding:6px 26px;font-size:10px;color:var(--t3)">No tables</div>'}</div></div>`;
+  });
+  el.innerHTML = h;
+}
+
+function toggleDB(row) {
+  row.classList.toggle('open');
+  const a = row.nextElementSibling;
+  a.style.display = a.style.display === 'block' ? 'none' : 'block';
+}
+
+function selectTable(db, t) {
+  document.querySelectorAll('.tr2').forEach(e => e.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  setQ(`SELECT * FROM ${db}.${t}`);
+  switchTab('query', document.querySelectorAll('.tab')[0]);
+}
+
+// ═══════════════════════════════════════════
+// QUERY
+// ═══════════════════════════════════════════
+async function runQuery(page, pageSize) {
+  const q = document.getElementById('queryInput').value.trim();
+  if (!q) return;
+  const p = page || 1, ps = pageSize || curPageSize;
+  curQuery = q; curPage = p; curPageSize = ps;
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+  addLog('INFO', 'Query: ' + q.slice(0, 60), 'info');
+  const t0 = performance.now();
+  let res;
+  try {
+    const r = await fetch(NODE + '/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: q, page: p, page_size: ps })
+    });
+    res = await r.json();
+  } catch (e) {
+    res = { success: false, message: 'Network error: ' + e.message };
+  }
+  const ms = Math.round(performance.now() - t0);
+  btn.disabled = false; btn.innerHTML = '▶ Execute';
+
+  const forwarded = (res.message || '').includes('forwarded');
+  if (forwarded) {
+    fwdCount++;
+    document.getElementById('hFwd').textContent = fwdCount;
+    fwdHistory.unshift({ q, t: new Date().toLocaleTimeString() });
+    if (fwdHistory.length > 20) fwdHistory.pop();
+    updateFwdList();
+    addLog('FWD', `Write forwarded to master: ${q.slice(0, 50)}`, 'fwd');
+  } else if (res.success) {
+    addLog('OK', res.message.slice(0, 60), 'ok');
+  } else {
+    addLog('ERR', res.message.slice(0, 60), 'err');
+  }
+
+  renderResult(q, res, ms, p, ps, forwarded);
+  if (/CREATE|DROP|INSERT/i.test(q)) setTimeout(() => loadSchema(), 600);
+}
+
+function handleKey(e) { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); runQuery(); } }
+
+function updateFwdList() {
+  const el = document.getElementById('fwdList');
+  if (!fwdHistory.length) { el.innerHTML = '<div style="font-size:10px;color:var(--t3);text-align:center;padding:8px">No forwarded writes yet</div>'; return; }
+  el.innerHTML = fwdHistory.map(f => `<div class="fwd-item"><span class="fwd-arrow">→</span><span class="fwd-item-q">${esc(f.q)}</span><span class="fwd-item-t">${f.t}</span></div>`).join('');
+}
+
+// ═══════════════════════════════════════════
+// RENDER RESULT
+// ═══════════════════════════════════════════
+function renderResult(q, res, ms, page, pageSize, forwarded) {
+  const pane = document.getElementById('rPane');
+  const empty = pane.querySelector('.empty-st');
+  if (empty) empty.style.display = 'none';
+  const existing = pane.querySelector('#mainResult');
+  if (existing) existing.remove();
+
+  let body = '';
+  if (res.aggregate) {
+    body = `<div class="agg-result"><div><div class="agg-fn">${res.aggregate.function}</div><div style="font-size:10px;color:var(--t2)">${res.aggregate.column}</div></div><div class="agg-val">${typeof res.aggregate.value === 'number' ? res.aggregate.value.toLocaleString() : res.aggregate.value ?? '—'}</div></div>`;
+  } else if (forwarded) {
+    body = `<div style="padding:14px 16px;display:flex;align-items:center;gap:10px"><span style="font-size:20px">⚡</span><div><div style="font-size:12px;color:var(--a);font-weight:600;font-family:var(--fu)">Write forwarded to master</div><div style="font-size:10px;color:var(--t2);margin-top:3px">${esc(res.message || '')}</div></div></div>`;
+  } else if (res.records && res.records.length > 0) {
+    body = buildTable(res.records, res.columns, res.total_count, page, pageSize, q);
+  } else if (res.databases && res.databases.length > 0) {
+    body = buildGrid(res.databases, '◈', 'var(--a)');
+  } else if (res.tables && res.tables.length > 0) {
+    body = buildGrid(res.tables, '▤', 'var(--g)');
+  }
+
+  const ok = res.success;
+  const cls = forwarded ? 'fwd' : ok ? 'ok' : 'err';
+  const b = document.createElement('div');
+  b.id = 'mainResult';
+  b.className = `rb ${cls}`;
+  b.innerHTML = `<div class="rb-head">
+    <span class="rtag ${cls}">${forwarded ? 'FORWARDED' : ok ? 'SUCCESS' : 'ERROR'}</span>
+    <span class="rmsg">${forwarded ? 'Write sent to master' : esc(res.message || '')}</span>
+    <div class="rmeta">${ms > 0 ? `<span>${ms}ms</span>` : ''}<span>${new Date().toLocaleTimeString()}</span></div>
+    <button class="rcls" onclick="this.closest('.rb').remove()">✕</button>
+  </div>${body}`;
+  pane.insertBefore(b, pane.firstChild);
+}
+
+function renderCell(col, val) {
+  const v = String(val ?? '—');
+  if (col && (col.toLowerCase().includes('balance') || col.toLowerCase().includes('amount'))) {
+    const n = parseFloat(v);
+    if (!isNaN(n)) return `<td class="num">${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>`;
+  }
+  const vl = v.toLowerCase();
+  const colorMap = { 'male': '#64b5f6', 'female': '#ef9a9a', 'savings': '#66bb6a', 'current': '#4fc3f7', 'business': '#b39ddb', 'active': '#66bb6a', 'inactive': '#ef5350' };
+  if (col && (col.toLowerCase() === 'gender' || col.toLowerCase().includes('type') || col.toLowerCase().includes('status'))) {
+    const color = colorMap[vl];
+    if (color) return `<td style="padding:8px 12px"><span style="font-size:9px;padding:2px 8px;border-radius:4px;font-weight:600;font-family:var(--fu);background:${color}22;color:${color};border:1px solid ${color}44">${esc(v)}</span></td>`;
+  }
+  return `<td>${esc(v)}</td>`;
+}
+
+function buildTable(recs, cols, total, page, pageSize, q) {
+  const keys = cols ? cols.map(c => c.name) : Object.keys(recs[0]?.data || {});
+  const pg = page || 1, ps = pageSize || 50, tot = total || recs.length;
+  const off = (pg - 1) * ps, pgs = ps > 0 ? Math.ceil(tot / ps) : 1;
+  let head = `<thead><tr><th>#</th>${keys.map(k => `<th>${esc(k.replace(/_/g, ' '))}</th>`).join('')}</tr></thead>`;
+  let body = '<tbody>';
+  recs.forEach((rec, i) => {
+    body += `<tr><td class="idc">${off + i + 1}</td>${keys.map(k => renderCell(k, rec.data?.[k])).join('')}</tr>`;
+  });
+  body += '</tbody>';
+  const from = off + 1, to = Math.min(off + recs.length, tot);
+  let pgBtns = '';
+  if (pgs > 1) {
+    pgBtns += `<button class="pg-btn" onclick="goPage(1,'${esc(q)}')" ${pg === 1 ? 'disabled' : ''}>«</button>`;
+    pgBtns += `<button class="pg-btn" onclick="goPage(${pg - 1},'${esc(q)}')" ${pg === 1 ? 'disabled' : ''}>‹</button>`;
+    const s = Math.max(1, pg - 2), e = Math.min(pgs, s + 4);
+    for (let i = s; i <= e; i++) pgBtns += `<button class="pg-btn ${i === pg ? 'active' : ''}" onclick="goPage(${i},'${esc(q)}')">${i}</button>`;
+    pgBtns += `<button class="pg-btn" onclick="goPage(${pg + 1},'${esc(q)}')" ${pg >= pgs ? 'disabled' : ''}>›</button>`;
+    pgBtns += `<button class="pg-btn" onclick="goPage(${pgs},'${esc(q)}')" ${pg >= pgs ? 'disabled' : ''}>»</button>`;
+  }
+  return `<div class="dt-scroll"><table class="dt">${head}${body}</table></div>
+  <div class="rb-foot"><div class="rb-foot-info">Showing <strong>${from}–${to}</strong> of <strong>${tot.toLocaleString()}</strong> · Page <strong>${pg}/${pgs}</strong></div>
+  <div class="pg-btns">${pgBtns}</div></div>`;
+}
+
+function goPage(p, q) { if (p < 1) return; setQ(q); runQuery(p, curPageSize); }
+function buildGrid(items, icon, color) {
+  return `<div class="lgrid">${items.map(i => `<div class="lchip" onclick="setQ('SHOW TABLES FROM ${i}')">${icon} <span style="color:${color}">${esc(i)}</span></div>`).join('')}</div>`;
+}
+
+// ═══════════════════════════════════════════
+// LOGS
+// ═══════════════════════════════════════════
+const LOG_CLS = { INFO: 'lt-info', OK: 'lt-ok', ERR: 'lt-err', WARN: 'lt-warn', REPL: 'lt-repl', ELECT: 'lt-elect', FWD: 'lt-fwd' };
+function addLog(tag, msg, cls) {
+  const body = document.getElementById('logsBody');
+  const t = new Date().toLocaleTimeString('en', { hour12: false });
+  const div = document.createElement('div'); div.className = 'log-line';
+  div.innerHTML = `<span class="log-time">${t}</span><span class="log-tag ${LOG_CLS[tag] || 'lt-info'}">${tag}</span><span class="log-msg">${esc(msg)}</span>`;
+  body.appendChild(div); body.scrollTop = body.scrollHeight;
+  logCount++; if (logCount > 400) body.removeChild(body.firstChild);
+}
+function clearLogs() { document.getElementById('logsBody').innerHTML = ''; logCount = 0; }
+
+// ═══════════════════════════════════════════
+// UPTIME
+// ═══════════════════════════════════════════
+function updateUptime() {
+  const s = Math.floor((Date.now() - startTime) / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  document.getElementById('siUptime').textContent =
+    (h > 0 ? h + 'h ' : '') + (m > 0 ? m + 'm ' : '') + sec + 's';
+}
+
+// ═══════════════════════════════════════════
+// TABS
+// ═══════════════════════════════════════════
+function switchTab(name, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+  if (name === 'sync') { loadSchema(); updateFwdList(); }
+}
+
+// ═══════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════
+function setQ(q) { const e = document.getElementById('queryInput'); e.value = q; e.focus(); e.setSelectionRange(q.length, q.length); updateLN(); }
+function showToast(msg, type) { const t = document.getElementById('toast'); t.textContent = msg; t.className = type; t.style.display = 'block'; clearTimeout(t._t); t._t = setTimeout(() => { t.style.display = 'none'; }, 2500); }
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function updateLN() { const ta = document.getElementById('queryInput'); const l = ta.value.split('\n').length || 1; let h = ''; for (let i = 1; i <= l; i++) h += `<span>${i}</span>`; document.getElementById('lineNums').innerHTML = h; }
+function syncScroll() { const ta = document.getElementById('queryInput'); document.getElementById('lineNums').scrollTop = ta.scrollTop; }
+</script>
+</body>
+</html>

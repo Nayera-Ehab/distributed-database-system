@@ -1,0 +1,3 @@
+@echo off
+echo Starting Master Node on port 9090...
+bin\master.exe --id master-1 --port 9090 --data .\data\master --web .\web --logs .\logs
